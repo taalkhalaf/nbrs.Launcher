@@ -10,17 +10,19 @@ using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using nbrs.Launcher.Services;
 
 namespace nbrs.Launcher;
 
 public class LauncherSettings
 {
-    public string LayoutStyle { get; set; } = "orbital"; // orbital | honeycomb
+    public string LayoutStyle { get; set; } = "honeycomb"; // orbital | honeycomb
     public string Theme { get; set; } = "cyan";
     public bool SilentInstall { get; set; } = true;
     public bool SilentUpdate { get; set; } = false;
     public string InstallRootPath { get; set; } = System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "nbrs");
+    public Dictionary<string, string> CustomExePaths { get; set; } = new();
 }
 
 public class OrbitNode
@@ -28,15 +30,20 @@ public class OrbitNode
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string ArabicName { get; set; } = "";
+    public string GitHubOwner { get; set; } = "taalkhalaf";
+    public string GitHubRepo { get; set; } = "";
     public string FolderName { get; set; } = "";
-    public string ExecutableName { get; set; } = "";
+    public string[] CandidateExes { get; set; } = Array.Empty<string>();
+    public string InstalledExePath { get; set; } = "";
     public string Version { get; set; } = "";
     public string LatestVersion { get; set; } = "";
+    public string DownloadUrl { get; set; } = "";
+    public string AssetName { get; set; } = "";
     public bool IsInstalled { get; set; }
     public bool HasUpdate { get; set; }
     public bool IsSystemNode { get; set; }
-    public string Source { get; set; } = "GitHub";
-    public string SourcePath { get; set; } = "";
+    public string Source => string.IsNullOrEmpty(GitHubRepo) ? "محلي" : "GitHub";
+    public string SourcePath => string.IsNullOrEmpty(GitHubRepo) ? FolderName : $"github.com/{GitHubOwner}/{GitHubRepo}";
     public string Summary { get; set; } = "";
     public List<string> Features { get; set; } = new();
     public double AngleDeg { get; set; }
@@ -53,7 +60,9 @@ public partial class MainWindow : Window
     private readonly List<OrbitNode> _nodes;
     private OrbitNode? _selectedNode;
     private bool _isExpanded = false;
+    private bool _isBusy = false;
     private LauncherSettings _settings = new();
+    private GitHubReleaseInfo? _launcherLatestRelease;
 
     private Point _dragStart;
     private bool _isDragging;
@@ -70,95 +79,74 @@ public partial class MainWindow : Window
         {
             new()
             {
-                Id = "player",
-                Name = "Video Player",
+                Id = "nbrsplayer",
+                Name = "nbrsplayer",
                 ArabicName = "مشغل الفيديو",
-                FolderName = "nbrs.Player",
-                ExecutableName = "nbrs.Player.exe",
-                Version = "2.4.0",
-                LatestVersion = "2.4.0",
-                Source = "GitHub",
-                SourcePath = "github.com/turki/nbrs-player",
-                Summary = "مشغل فيديو خفيف وسريع يدعم 4K واختصارات لوحة المفاتيح مع تكامل مباشر مع مدير التحميلات.",
-                Features = new() { "• تسريع عتادي منخفض الاستهلاك", "• استكمال التشغيل تلقائياً", "• دعم الترجمة العربية" },
+                GitHubRepo = "nbrsplayer-releases",
+                FolderName = "nbrsplayer",
+                CandidateExes = new[] { "nbrsplayer.exe", "MyPlayer.exe", "nbrs.Player.exe" },
+                LatestVersion = "1.2.0",
+                DownloadUrl = "https://github.com/taalkhalaf/nbrsplayer-releases/releases/download/v1.2.0/nbrsplayer-Setup-1.2.0.exe",
+                AssetName = "nbrsplayer-Setup-1.2.0.exe",
+                Summary = "مشغل فيديو احترافي مجاني لويندوز مع تسريع عتادي، دعم الترجمة العربية، وتحديثات رسمية.",
+                Features = new() { "• تشغيل عالي الدقة مع استهلاك منخفض", "• تحقق أمني SHA-256 للتحديثات", "• اختصارات سريعة للتحكم" },
                 AngleDeg = -152,
                 IconData = "M4,6 C4,4.9 4.9,4 6,4 L26,4 C27.1,4 28,4.9 28,6 L28,22 C28,23.1 27.1,24 26,24 L6,24 C4.9,24 4,23.1 4,22 Z M13,9.5 L21,14 L13,18.5 Z"
             },
             new()
             {
-                Id = "downloader",
-                Name = "Downloader",
-                ArabicName = "مدير التحميلات",
-                FolderName = "nbrs.Downloader",
-                ExecutableName = "nbrs.Downloader.exe",
-                Version = "1.8.0",
-                LatestVersion = "2.0.0",
-                Source = "GitHub",
-                SourcePath = "github.com/turki/nbrs-downloader",
-                Summary = "أداة تحميل سريعة تدعم تعدد الاتصالات، قوائم التشغيل، والتحقق التلقائي من سلامة الملفات.",
-                Features = new() { "• تقسيم الملفات لتسريع التحميل", "• التكامل مع مشغل الفيديو", "• استئناف التحميلات المتقطعة" },
+                Id = "nbrsflow",
+                Name = "nbrsflow",
+                ArabicName = "مدير التحميلات والملفات",
+                GitHubRepo = "nbrsflow",
+                FolderName = "nbrsflow",
+                CandidateExes = new[] { "nbrsflow.exe", "nbrs.Flow.exe" },
+                LatestVersion = "0.2.12",
+                DownloadUrl = "https://github.com/taalkhalaf/nbrsflow/releases/download/v0.2.12/nbrsflow-setup-0.2.12.exe",
+                AssetName = "nbrsflow-setup-0.2.12.exe",
+                Summary = "مدير تحميلات سريع يعتمد على aria2 مع مستعرض ملفات مزدوج اللوحة يدعم العربية (RTL) والإنجليزية.",
+                Features = new() { "• محرك aria2 لتسريع التحميل", "• مستعرض ملفات بلوحتين (Dual-Pane)", "• دعم كامل للواجهة العربية RTL" },
                 AngleDeg = -28,
                 IconData = "M16,4 L16,18 M10,13 L16,19 L22,13 M6,22 L26,22"
             },
             new()
             {
-                Id = "browser",
-                Name = "File Browser",
-                ArabicName = "مستعرض الملفات",
-                FolderName = "nbrs.Explorer",
-                ExecutableName = "nbrs.Explorer.exe",
-                Version = "1.3.2",
-                LatestVersion = "1.3.2",
-                Source = "مجلد محلي",
-                SourcePath = @"D:\Ai\nbrs.Project\nbrs.Explorer\dist",
-                Summary = "مستعرض ملفات سريع بلسان تبويبات متعدد ومعاينة فورية للصور والأكواد.",
-                Features = new() { "• تبويبات متعددة في نافذة واحدة", "• بحث فوري بالاسم والمحتوى", "• إجراءات سريعة للمطورين" },
+                Id = "nbrsdrop",
+                Name = "nbrs.Drop",
+                ArabicName = "مشاركة ونقل الملفات",
+                GitHubRepo = "nbrs.Drop",
+                FolderName = "nbrs.Drop",
+                CandidateExes = new[] { "nbrs.Drop.App.exe", "nbrs.Drop.exe" },
+                LatestVersion = "1.0.0",
+                DownloadUrl = "https://github.com/taalkhalaf/nbrs.Drop/releases/download/v1.0.0/nbrs.Drop-v1.0.0-win-x64-portable.zip",
+                AssetName = "nbrs.Drop-v1.0.0-win-x64-portable.zip",
+                Summary = "أداة سريعة لإرسال واستقبال الملفات بسلاسة بين الأجهزة مع دعم النسخة المحمولة والمثبتة.",
+                Features = new() { "• نقل سريع ومباشر للملفات", "• يتوفر بنسخة محمولة Portable ZIP", "• واجهة خفيفة وسهلة الاستخدام" },
                 AngleDeg = 22,
                 IconData = "M4,7 C4,5.9 4.9,5 6,5 L12,5 L14,8 L26,8 C27.1,8 28,8.9 28,10 L28,22 C28,23.1 27.1,24 26,24 L6,24 C4.9,24 4,23.1 4,22 Z"
             },
             new()
             {
-                Id = "keyboard",
-                Name = "Virtual Keyboard",
-                ArabicName = "الكيبورد الافتراضي",
-                FolderName = "nbrs.Keyboard",
-                ExecutableName = "nbrs.Keyboard.exe",
-                Version = "1.0.5",
-                LatestVersion = "1.0.5",
-                Source = "مجلد محلي",
-                SourcePath = @"D:\Ai\nbrs.Project\nbrs.Keyboard\build",
-                Summary = "لوحة مفاتيح افتراضية أنيقة تدعم العربية والإنجليزية مع إمكانية التصغير والتكبير.",
-                Features = new() { "• تخطيط عربي/إنجليزي مرن", "• تخصيص الشفافية والحجم", "• حفظ الوضعيات المفضلة" },
+                Id = "nbrstype",
+                Name = "nbrstype",
+                ArabicName = "الكيبورد الذكي",
+                GitHubRepo = "nbrstype",
+                FolderName = "nbrstype",
+                CandidateExes = new[] { "nbrstype.exe", "nbrs.Type.exe" },
+                Summary = "تطبيق الكتابة والكيبورد الافتراضي من منظومة nbrs (جارٍ تجهيز الإصدار الرسمي على GitHub).",
+                Features = new() { "• دعم اللغتين العربية والإنجليزية", "• تكامل مع برامج nbrs", "• يتعرف عليه اللانشر تلقائياً عند وجوده" },
                 AngleDeg = 158,
                 IconData = "M3,8 C3,6.9 3.9,6 5,6 L27,6 C28.1,6 29,6.9 29,8 L29,20 C29,21.1 28.1,22 27,22 L5,22 C3.9,22 3,21.1 3,20 Z M7,10 L9,10 M12,10 L14,10 M17,10 L19,10 M22,10 L24,10 M9,17 L23,17"
             },
             new()
             {
-                Id = "notes",
-                Name = "Quick Notes",
-                ArabicName = "المفكرة السريعة",
-                FolderName = "nbrs.Notes",
-                ExecutableName = "nbrs.Notes.exe",
-                Version = "1.1.0",
-                LatestVersion = "1.1.0",
-                Source = "GitHub",
-                SourcePath = "github.com/turki/nbrs-notes",
-                Summary = "مفكرة خفيفة بنظام Markdown تُفتح باختصار سريع لحفظ الأفكار والمهام.",
-                Features = new() { "• دعم كامل للكتابة العربية", "• حفظ تلقائي فوري", "• تصدير سريع إلى PDF" },
-                AngleDeg = 56,
-                IconData = "M7,4 L21,4 L25,8 L25,26 C25,27.1 24.1,28 23,28 L7,28 C5.9,28 5,27.1 5,26 L5,6 C5,4.9 5.9,4 7,4 Z M10,12 L20,12 M10,17 L20,17 M10,22 L16,22"
-            },
-            new()
-            {
                 Id = "support",
-                Name = "Support",
+                Name = "Support & Issues",
                 ArabicName = "الدعم والبلاغات",
                 IsSystemNode = true,
-                Version = "مركز المساعدة",
-                Source = "الدعم الذكي",
-                SourcePath = "GitHub Issues + Logs Diagnostic Bundle",
-                Summary = "إرسال بلاغات الأخطاء واقتراحات الميزات مع إرفاق ملفات السجل ومعلومات النظام تلقائياً.",
-                Features = new() { "• إرفاق Logs تلقائياً", "• ربط مباشر مع GitHub Issues", "• فحص متطلبات التشغيل" },
+                Version = "GitHub Issues",
+                Summary = "فتح صفحة البلاغات أو إرسال تقارير الأعطال من مجلد السجلات الموحد لجميع برامج nbrs.",
+                Features = new() { "• فتح GitHub Issues للتطبيق المختار", "• تجميع ملفات السجلات من nbrs\\logs", "• فحص حالة التثبيت والمسارات" },
                 AngleDeg = 124,
                 IconData = "M16,4 A12,12 0 1,0 16,28 A12,12 0 1,0 16,4 Z M13,12 C13,10.3 14.3,9 16,9 C17.7,9 19,10.3 19,12 C19,13.5 17.5,14.2 16,15.5 L16,17.5 M16,21 L16,22"
             }
@@ -170,28 +158,8 @@ public partial class MainWindow : Window
         SyncSettingsUI();
         StartSciFiAnimations();
         UpdateExpandedVisibility();
-    }
 
-    private void StartSciFiAnimations()
-    {
-        OuterHudRotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(36))
-        {
-            RepeatBehavior = RepeatBehavior.Forever
-        });
-        InnerHudRotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(360, 0, TimeSpan.FromSeconds(22))
-        {
-            RepeatBehavior = RepeatBehavior.Forever
-        });
-        HubShadow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0.55, 0.95, TimeSpan.FromSeconds(2.2))
-        {
-            AutoReverse = true,
-            RepeatBehavior = RepeatBehavior.Forever
-        });
-        HexHubShadow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0.55, 0.95, TimeSpan.FromSeconds(2.2))
-        {
-            AutoReverse = true,
-            RepeatBehavior = RepeatBehavior.Forever
-        });
+        Loaded += async (_, _) => await RefreshCatalogFromGitHubAsync();
     }
 
     private string SettingsFilePath => System.IO.Path.Combine(_settings.InstallRootPath, "nbrs.Launcher", "launcher_settings.json");
@@ -219,6 +187,73 @@ public partial class MainWindow : Window
             File.WriteAllText(SettingsFilePath, JsonSerializer.Serialize(_settings, new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { }
+    }
+
+    private async Task RefreshCatalogFromGitHubAsync()
+    {
+        foreach (var node in _nodes.Where(n => !n.IsSystemNode && !string.IsNullOrEmpty(n.GitHubRepo)))
+        {
+            var rel = await AppCatalogService.FetchLatestReleaseAsync(node.GitHubOwner, node.GitHubRepo);
+            if (rel != null)
+            {
+                if (!string.IsNullOrEmpty(rel.LatestVersion)) node.LatestVersion = rel.LatestVersion;
+                if (!string.IsNullOrEmpty(rel.DownloadUrl)) node.DownloadUrl = rel.DownloadUrl;
+                if (!string.IsNullOrEmpty(rel.AssetName)) node.AssetName = rel.AssetName;
+            }
+        }
+
+        _launcherLatestRelease = await AppCatalogService.FetchLatestReleaseAsync("taalkhalaf", "nbrs.Launcher");
+        DetectInstalledApps();
+        if (_isExpanded) RenderOrbit();
+    }
+
+    private void DetectInstalledApps()
+    {
+        foreach (var node in _nodes)
+        {
+            if (node.IsSystemNode) continue;
+            _settings.CustomExePaths.TryGetValue(node.Id, out var savedPath);
+            var exePath = AppCatalogService.FindInstalledExecutable(_settings.InstallRootPath, node.FolderName, node.CandidateExes, savedPath);
+
+            if (!string.IsNullOrEmpty(exePath))
+            {
+                node.IsInstalled = true;
+                node.InstalledExePath = exePath;
+                string detectedVer = AppCatalogService.ReadExeVersion(exePath);
+                node.Version = string.IsNullOrEmpty(detectedVer) ? node.LatestVersion : detectedVer;
+                node.HasUpdate = !string.IsNullOrEmpty(node.LatestVersion) &&
+                                 AppCatalogService.IsNewerVersion(node.LatestVersion, node.Version);
+            }
+            else
+            {
+                node.IsInstalled = false;
+                node.InstalledExePath = "";
+                node.Version = node.LatestVersion;
+                node.HasUpdate = false;
+            }
+        }
+    }
+
+    private void StartSciFiAnimations()
+    {
+        OuterHudRotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromSeconds(36))
+        {
+            RepeatBehavior = RepeatBehavior.Forever
+        });
+        InnerHudRotate.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(360, 0, TimeSpan.FromSeconds(22))
+        {
+            RepeatBehavior = RepeatBehavior.Forever
+        });
+        HubShadow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0.55, 0.95, TimeSpan.FromSeconds(2.2))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever
+        });
+        HexHubShadow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0.55, 0.95, TimeSpan.FromSeconds(2.2))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever
+        });
     }
 
     private void SyncSettingsUI()
@@ -269,30 +304,6 @@ public partial class MainWindow : Window
         InnerHudRing.Visibility = isHex ? Visibility.Collapsed : Visibility.Visible;
 
         Canvas.SetTop(HubActionsBar, isHex ? 138 : 224);
-    }
-
-    private void DetectInstalledApps()
-    {
-        foreach (var node in _nodes)
-        {
-            if (node.IsSystemNode) continue;
-            string expectedExe = System.IO.Path.Combine(_settings.InstallRootPath, node.FolderName, node.ExecutableName);
-            bool existsOnDisk = File.Exists(expectedExe);
-
-            // Also treat nbrs.Player as sample installed if folder doesn't exist yet? No, keep real detection!
-            // Wait: to let the user immediately see both states in the prototype, we check real disk first;
-            // if the root folder hasn't been created at all yet, we show sample states until they create/rescan.
-            if (Directory.Exists(_settings.InstallRootPath))
-            {
-                node.IsInstalled = existsOnDisk;
-                node.HasUpdate = existsOnDisk && node.Version != node.LatestVersion;
-            }
-            else
-            {
-                node.IsInstalled = node.Id is "player" or "downloader" or "browser";
-                node.HasUpdate = node.IsInstalled && node.Version != node.LatestVersion;
-            }
-        }
     }
 
     private void UpdateExpandedVisibility()
@@ -355,8 +366,7 @@ public partial class MainWindow : Window
             var (nx, ny) = PolarToCartesian(CenterX, CenterY, OrbitRadius, node.AngleDeg);
             var (innerX, innerY) = PolarToCartesian(CenterX, CenterY, 72, node.AngleDeg);
 
-            // Radial Line
-            var line = new Line
+            LinesLayer.Children.Add(new Line
             {
                 X1 = innerX,
                 Y1 = innerY,
@@ -366,8 +376,7 @@ public partial class MainWindow : Window
                     ? new SolidColorBrush(Color.FromArgb(0xBB, _themePrimary.R, _themePrimary.G, _themePrimary.B))
                     : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#4094A3B8")),
                 StrokeThickness = isSelected ? 1.8 : 1.0
-            };
-            LinesLayer.Children.Add(line);
+            });
 
             var dot = new Ellipse
             {
@@ -381,7 +390,6 @@ public partial class MainWindow : Window
             Canvas.SetTop(dot, innerY - 3);
             LinesLayer.Children.Add(dot);
 
-            // Sci-Fi Energy Pulse traveling from Hub to Selected Node
             if (isSelected)
             {
                 var pulse = new Ellipse
@@ -396,7 +404,6 @@ public partial class MainWindow : Window
                 pulse.BeginAnimation(Canvas.TopProperty, new DoubleAnimation(innerY - 4, ny - 4, TimeSpan.FromSeconds(1.1)) { RepeatBehavior = RepeatBehavior.Forever });
             }
 
-            // App Node Circle
             var nodeGrid = new Grid { Width = NodeSize, Height = NodeSize, Cursor = Cursors.Hand };
 
             if (isSelected)
@@ -437,7 +444,7 @@ public partial class MainWindow : Window
             });
             stack.Children.Add(new TextBlock
             {
-                Text = node.IsSystemNode ? "الدعم" : (node.IsInstalled ? "مثبّت" : "غير مثبّت"),
+                Text = node.IsSystemNode ? "الدعم" : (node.IsInstalled ? "مثبّت" : (string.IsNullOrEmpty(node.DownloadUrl) ? "قريباً" : "غير مثبّت")),
                 FontSize = 9.5,
                 Foreground = node.IsInstalled
                     ? new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86EFAC"))
@@ -471,7 +478,6 @@ public partial class MainWindow : Window
             Canvas.SetTop(nodeGrid, ny - NodeSize / 2);
             NodesLayer.Children.Add(nodeGrid);
 
-            // High-Contrast Frosted Pill Label (centered cleanly below or above node to avoid any overlap)
             var labelPill = new Border
             {
                 Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EB0B101B")),
@@ -489,14 +495,11 @@ public partial class MainWindow : Window
                 }
             };
 
-            var labelHost = new Grid { Width = 140, IsHitTestVisible = false };
+            var labelHost = new Grid { Width = 150, IsHitTestVisible = false };
             labelHost.Children.Add(labelPill);
-
-            // If selected and in lower half (AngleDeg > 0), sub-orbit fans downward, so place label ABOVE circle; otherwise BELOW circle.
             bool placeAbove = isSelected && node.AngleDeg > 0;
-            double labelTop = placeAbove ? (ny - NodeSize / 2 - 28) : (ny + NodeSize / 2 + 6);
-            Canvas.SetLeft(labelHost, nx - 70);
-            Canvas.SetTop(labelHost, labelTop);
+            Canvas.SetLeft(labelHost, nx - 75);
+            Canvas.SetTop(labelHost, placeAbove ? (ny - NodeSize / 2 - 28) : (ny + NodeSize / 2 + 6));
             NodesLayer.Children.Add(labelHost);
 
             if (isSelected)
@@ -525,7 +528,7 @@ public partial class MainWindow : Window
 
     private void RenderHoneycomb()
     {
-        double[] hexAngles = { -120, -60, 0, 60, 120, 180 };
+        double[] hexAngles = { -120, -60, 0, 120, 180 };
         double hexDistance = 136;
         double hexW = 104;
         double hexH = 120;
@@ -538,7 +541,6 @@ public partial class MainWindow : Window
             var (nx, ny) = PolarToCartesian(CenterX, CenterY, hexDistance, angle);
             var (innerX, innerY) = PolarToCartesian(CenterX, CenterY, 68, angle);
 
-            // Subtle circuit connector line
             LinesLayer.Children.Add(new Line
             {
                 X1 = innerX,
@@ -598,7 +600,7 @@ public partial class MainWindow : Window
             stack.Children.Add(new TextBlock
             {
                 Text = node.ArabicName,
-                FontSize = 10.5,
+                FontSize = 10,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = Brushes.White,
                 TextAlignment = TextAlignment.Center,
@@ -607,7 +609,7 @@ public partial class MainWindow : Window
             });
             stack.Children.Add(new TextBlock
             {
-                Text = node.IsSystemNode ? "الدعم" : (node.IsInstalled ? "مثبّت" : "غير مثبّت"),
+                Text = node.IsSystemNode ? "الدعم" : (node.IsInstalled ? "مثبّت" : (string.IsNullOrEmpty(node.DownloadUrl) ? "قريباً" : "غير مثبّت")),
                 FontSize = 9,
                 Foreground = node.IsInstalled
                     ? new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86EFAC"))
@@ -667,7 +669,6 @@ public partial class MainWindow : Window
         }
         else
         {
-            // Uninstalled apps: ONLY Download + Details (No Update option!)
             actions.Add(("تحميل", "M16,4 L16,18 M10,13 L16,19 L22,13 M6,22 L26,22", -24.0, "download", false));
             actions.Add(("التفاصيل", "M16,8 L16,9 M16,13 L16,22", 24.0, "info", false));
         }
@@ -745,47 +746,74 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SubAction_Click(object sender, RoutedEventArgs e)
+    private async void SubAction_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button btn || btn.Tag is not string tag || _selectedNode == null) return;
 
         if (tag == "launch")
-        {
-            string exe = System.IO.Path.Combine(_settings.InstallRootPath, _selectedNode.FolderName, _selectedNode.ExecutableName);
-            if (File.Exists(exe))
-            {
-                Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true });
-                ShowQuickStatus($"تم تشغيل {_selectedNode.ArabicName}");
-            }
-            else
-            {
-                ShowQuickStatus($"محاكاة تشغيل {_selectedNode.ArabicName} (المسار: {_settings.InstallRootPath}\\{_selectedNode.FolderName})");
-            }
-        }
-        else if (tag == "download")
-        {
-            SimulateProgress($"جارٍ تحميل وتثبيت {_selectedNode.ArabicName} في مجلد nbrs...", () =>
-            {
-                _selectedNode.IsInstalled = true;
-                _selectedNode.Version = _selectedNode.LatestVersion;
-                _selectedNode.HasUpdate = false;
-            });
-        }
-        else if (tag == "update")
-        {
-            SimulateProgress($"جارٍ تحديث {_selectedNode.ArabicName} إلى v{_selectedNode.LatestVersion}...", () =>
-            {
-                _selectedNode.Version = _selectedNode.LatestVersion;
-                _selectedNode.HasUpdate = false;
-            });
-        }
-        else if (tag == "info")
-        {
+            LaunchNode(_selectedNode);
+        else if (tag is "download" or "update")
+            await InstallOrUpdateNodeAsync(_selectedNode);
+        else if (tag is "info" or "support")
             OpenInfoPanel(_selectedNode);
-        }
-        else if (tag == "support")
+    }
+
+    private void LaunchNode(OrbitNode node)
+    {
+        if (!string.IsNullOrEmpty(node.InstalledExePath) && File.Exists(node.InstalledExePath))
         {
-            OpenInfoPanel(_selectedNode);
+            Process.Start(new ProcessStartInfo(node.InstalledExePath)
+            {
+                UseShellExecute = true,
+                WorkingDirectory = System.IO.Path.GetDirectoryName(node.InstalledExePath)
+            });
+            ShowQuickStatus($"تم تشغيل {node.ArabicName}");
+        }
+        else
+        {
+            ShowQuickStatus($"لم يتم العثور على الملف التنفيذي لـ {node.ArabicName}");
+        }
+    }
+
+    private async Task InstallOrUpdateNodeAsync(OrbitNode node)
+    {
+        if (_isBusy) return;
+        if (string.IsNullOrEmpty(node.DownloadUrl) || string.IsNullOrEmpty(node.AssetName))
+        {
+            ShowQuickStatus($"لا يوجد إصدار منشور على GitHub بعد لـ {node.Name}");
+            return;
+        }
+
+        _isBusy = true;
+        StatusPill.Visibility = Visibility.Visible;
+        StatusPillText.Text = $"جارٍ بدء تحميل {node.Name}...";
+        StatusPillProgress.Value = 5;
+
+        try
+        {
+            string targetDir = System.IO.Path.Combine(_settings.InstallRootPath, node.FolderName);
+            await AppCatalogService.DownloadAndInstallAsync(
+                node.DownloadUrl,
+                node.AssetName,
+                targetDir,
+                _settings.SilentInstall,
+                (pct, msg) => Dispatcher.Invoke(() =>
+                {
+                    StatusPillProgress.Value = pct;
+                    StatusPillText.Text = msg;
+                }));
+
+            DetectInstalledApps();
+            if (_isExpanded) RenderOrbit();
+            ShowQuickStatus($"تم تثبيت/تحديث {node.Name} بنجاح!");
+        }
+        catch (Exception ex)
+        {
+            ShowQuickStatus($"تعذّر التحميل: {ex.Message}");
+        }
+        finally
+        {
+            _isBusy = false;
         }
     }
 
@@ -795,20 +823,45 @@ public partial class MainWindow : Window
         SettingsPanelContent.Visibility = Visibility.Collapsed;
 
         PanelTitle.Text = node.ArabicName;
-        PanelSubtitle.Text = $"{node.Name}  •  v{node.Version}";
+        PanelSubtitle.Text = $"{node.Name}  •  {(string.IsNullOrEmpty(node.Version) ? "غير محدد" : "v" + node.Version)}";
         PanelBody.Text = node.Summary;
         PanelFeatures.ItemsSource = node.Features;
-        PanelSourceLabel.Text = $"المصدر: {node.Source}  •  المجلد: nbrs\\{node.FolderName}";
+        PanelSourceLabel.Text = node.IsInstalled
+            ? $"مثبّت في: {node.InstalledExePath}"
+            : $"المصدر: {node.Source}  •  المجلد المستهدف: nbrs\\{node.FolderName}";
         PanelSourcePath.Text = node.SourcePath;
 
-        PanelPrimaryBtn.Content = node.IsSystemNode ? "إرسال بلاغ" : (node.IsInstalled ? "تشغيل" : "تحميل");
-        PanelSecondaryBtn.Content = node.IsInstalled && !node.IsSystemNode ? "تحديث" : "إغلاق";
-        PanelSecondaryBtn.Visibility = (node.IsInstalled || node.IsSystemNode) ? Visibility.Visible : Visibility.Collapsed;
+        if (node.IsSystemNode)
+        {
+            PanelPrimaryBtn.Content = "فتح GitHub Issues";
+            PanelSecondaryBtn.Content = "فتح مجلد السجلات";
+            PanelSecondaryBtn.Visibility = Visibility.Visible;
+        }
+        else if (node.IsInstalled)
+        {
+            PanelPrimaryBtn.Content = "تشغيل";
+            PanelSecondaryBtn.Content = node.HasUpdate ? $"تحديث (v{node.LatestVersion})" : "إعادة فحص";
+            PanelSecondaryBtn.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            PanelPrimaryBtn.Content = string.IsNullOrEmpty(node.DownloadUrl) ? "فتح GitHub" : "تحميل وتثبيت";
+            PanelSecondaryBtn.Content = "ربط برنامج مثبت";
+            PanelSecondaryBtn.Visibility = Visibility.Visible;
+        }
+
         GlassSidePanel.Visibility = Visibility.Visible;
     }
 
-    private void HubUpdate_Click(object sender, RoutedEventArgs e) =>
-        SimulateProgress("جارٍ فحص وتحديث nbrs Launcher...", () => { });
+    private async void HubUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        ShowQuickStatus("جارٍ فحص التحديثات من GitHub...");
+        await RefreshCatalogFromGitHubAsync();
+        if (_launcherLatestRelease != null && AppCatalogService.IsNewerVersion(_launcherLatestRelease.LatestVersion, "1.0.0"))
+            ShowQuickStatus($"يتوفر تحديث جديد للانشر: v{_launcherLatestRelease.LatestVersion}");
+        else
+            ShowQuickStatus("nbrs Launcher محدّث لأحدث إصدار (v1.0.0)");
+    }
 
     private void HubInfo_Click(object sender, RoutedEventArgs e)
     {
@@ -817,12 +870,12 @@ public partial class MainWindow : Window
 
         PanelTitle.Text = "nbrs Launcher";
         PanelSubtitle.Text = "الإصدار المستقل v1.0.0";
-        PanelBody.Text = "المركز الموحّد لإدارة وتشغيل وتحديث جميع تطبيقات المطور nbrs من GitHub أو المجلدات المحلية.";
+        PanelBody.Text = "المركز الموحّد لإدارة وتشغيل وتحديث جميع تطبيقات nbrs من مستودعات GitHub أو المجلدات المحلية.";
         PanelFeatures.ItemsSource = new List<string>
         {
-            "• اكتشاف تلقائي للبرامج المثبتة وغير المثبتة",
-            "• تثبيت وتحديث صامت في مسار موحد",
-            "• دعم المصادر الهجينة (GitHub + محلي)"
+            "• متصل بمستودعات taalkhalaf على GitHub",
+            "• تثبيت وتحديث صامت في مسار nbrs الموحد",
+            "• يدعم نمط الخلايا السداسية والحلقة المدارية"
         };
         PanelSourceLabel.Text = "المسار الرئيسي للتثبيت (nbrs)";
         PanelSourcePath.Text = _settings.InstallRootPath;
@@ -895,35 +948,7 @@ public partial class MainWindow : Window
         SaveSettings();
         DetectInstalledApps();
         if (_isExpanded) RenderOrbit();
-        ShowQuickStatus("تم فحص المجلد الرئيسي وتحديث حالات البرامج");
-    }
-
-    private void SimulateProgress(string message, Action onComplete)
-    {
-        StatusPill.Visibility = Visibility.Visible;
-        StatusPillText.Text = message;
-        StatusPillProgress.Value = 20;
-
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-        int tick = 0;
-        timer.Tick += (_, _) =>
-        {
-            tick++;
-            if (tick == 1) StatusPillProgress.Value = 65;
-            else if (tick == 2)
-            {
-                StatusPillProgress.Value = 100;
-                onComplete();
-                if (_isExpanded) RenderOrbit();
-                StatusPillText.Text = "اكتملت العملية بنجاح!";
-            }
-            else if (tick >= 5)
-            {
-                StatusPill.Visibility = Visibility.Collapsed;
-                timer.Stop();
-            }
-        };
-        timer.Start();
+        ShowQuickStatus("تم فحص الجهاز وتحديث حالات البرامج");
     }
 
     private void ShowQuickStatus(string msg)
@@ -931,8 +956,12 @@ public partial class MainWindow : Window
         StatusPill.Visibility = Visibility.Visible;
         StatusPillText.Text = msg;
         StatusPillProgress.Value = 100;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
-        timer.Tick += (_, _) => { StatusPill.Visibility = Visibility.Collapsed; timer.Stop(); };
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        timer.Tick += (_, _) =>
+        {
+            if (!_isBusy) StatusPill.Visibility = Visibility.Collapsed;
+            timer.Stop();
+        };
         timer.Start();
     }
 
@@ -968,20 +997,77 @@ public partial class MainWindow : Window
         }
     }
 
-    private void PanelPrimary_Click(object sender, RoutedEventArgs e)
+    private async void PanelPrimary_Click(object sender, RoutedEventArgs e)
     {
         if (PanelTitle.Text == "nbrs Launcher")
+        {
             HubUpdate_Click(sender, e);
-        else if (_selectedNode != null)
-            ShowQuickStatus($"تم تنفيذ الإجراء لـ {_selectedNode.ArabicName}");
+            return;
+        }
+        if (_selectedNode == null) return;
+
+        if (_selectedNode.IsSystemNode)
+        {
+            Process.Start(new ProcessStartInfo("https://github.com/taalkhalaf") { UseShellExecute = true });
+        }
+        else if (_selectedNode.IsInstalled)
+        {
+            LaunchNode(_selectedNode);
+        }
+        else if (!string.IsNullOrEmpty(_selectedNode.DownloadUrl))
+        {
+            await InstallOrUpdateNodeAsync(_selectedNode);
+        }
+        else
+        {
+            Process.Start(new ProcessStartInfo($"https://github.com/{_selectedNode.GitHubOwner}/{_selectedNode.GitHubRepo}") { UseShellExecute = true });
+        }
     }
 
-    private void PanelSecondary_Click(object sender, RoutedEventArgs e)
+    private async void PanelSecondary_Click(object sender, RoutedEventArgs e)
     {
         if (PanelTitle.Text == "nbrs Launcher")
+        {
             HubSettings_Click(sender, e);
+            return;
+        }
+        if (_selectedNode == null) return;
+
+        if (_selectedNode.IsSystemNode)
+        {
+            string logsDir = System.IO.Path.Combine(_settings.InstallRootPath, "nbrs.Launcher", "logs");
+            Directory.CreateDirectory(logsDir);
+            Process.Start(new ProcessStartInfo(logsDir) { UseShellExecute = true });
+        }
+        else if (_selectedNode.IsInstalled)
+        {
+            if (_selectedNode.HasUpdate)
+                await InstallOrUpdateNodeAsync(_selectedNode);
+            else
+            {
+                DetectInstalledApps();
+                if (_isExpanded) RenderOrbit();
+                OpenInfoPanel(_selectedNode);
+            }
+        }
         else
-            GlassSidePanel.Visibility = Visibility.Collapsed;
+        {
+            // Link pre-installed .exe on PC
+            var dlg = new OpenFileDialog
+            {
+                Title = $"اختر الملف التنفيذي لـ {_selectedNode.Name}",
+                Filter = "Executable Files (*.exe)|*.exe"
+            };
+            if (dlg.ShowDialog() == true)
+            {
+                _settings.CustomExePaths[_selectedNode.Id] = dlg.FileName;
+                SaveSettings();
+                DetectInstalledApps();
+                if (_isExpanded) RenderOrbit();
+                OpenInfoPanel(_selectedNode);
+                ShowQuickStatus($"تم ربط {_selectedNode.Name} بنجاح!");
+            }
+        }
     }
 
     private void ClosePanel_Click(object sender, RoutedEventArgs e) => GlassSidePanel.Visibility = Visibility.Collapsed;
