@@ -7,3 +7,7 @@ release/
 *.suo
 .vs/
 startup_error.txt
+
+# Local reference mockups & planning drafts
+*.jpeg
+code_artifact.md

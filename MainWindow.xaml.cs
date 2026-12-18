@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -861,14 +862,23 @@ public partial class MainWindow : Window
         GlassSidePanel.Visibility = Visibility.Visible;
     }
 
+    private static string CurrentLauncherVersion
+    {
+        get
+        {
+            var v = Assembly.GetExecutingAssembly().GetName().Version;
+            return v != null ? $"{v.Major}.{v.Minor}.{v.Build}" : "1.0.3";
+        }
+    }
+
     private async void HubUpdate_Click(object sender, RoutedEventArgs e)
     {
         ShowQuickStatus("جارٍ فحص التحديثات من GitHub...");
         await RefreshCatalogFromGitHubAsync();
-        if (_launcherLatestRelease != null && AppCatalogService.IsNewerVersion(_launcherLatestRelease.LatestVersion, "1.0.0"))
+        if (_launcherLatestRelease != null && AppCatalogService.IsNewerVersion(_launcherLatestRelease.LatestVersion, CurrentLauncherVersion))
             ShowQuickStatus($"يتوفر تحديث جديد للانشر: v{_launcherLatestRelease.LatestVersion}");
         else
-            ShowQuickStatus("nbrs Launcher محدّث لأحدث إصدار (v1.0.0)");
+            ShowQuickStatus($"nbrs Launcher محدّث لأحدث إصدار (v{CurrentLauncherVersion})");
     }
 
     private void HubInfo_Click(object sender, RoutedEventArgs e)
@@ -877,7 +887,7 @@ public partial class MainWindow : Window
         SettingsPanelContent.Visibility = Visibility.Collapsed;
 
         PanelTitle.Text = "nbrs Launcher";
-        PanelSubtitle.Text = "الإصدار المستقل v1.0.0";
+        PanelSubtitle.Text = $"الإصدار المستقل v{CurrentLauncherVersion}";
         PanelBody.Text = "المركز الموحّد لإدارة وتشغيل وتحديث جميع تطبيقات nbrs من مستودعات GitHub أو المجلدات المحلية.";
         PanelFeatures.ItemsSource = new List<string>
         {

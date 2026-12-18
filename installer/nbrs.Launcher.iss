@@ -1,6 +1,8 @@
 ; Inno Setup Script for nbrs Launcher
 #define MyAppName "nbrs Launcher"
-#define MyAppVersion "1.0.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "1.0.3"
+#endif
 #define MyAppPublisher "nbrs"
 #define MyAppExeName "nbrs.Launcher.exe"
 
