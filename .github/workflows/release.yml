@@ -1,0 +1,38 @@
+name: Release nbrs Launcher
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish single-file Windows x64
+        run: |
+          dotnet publish nbrs.Launcher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+
+      - name: Package Release ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Compress-Archive -Path publish\nbrs.Launcher.exe, publish\app.manifest.json -DestinationPath release\nbrs.Launcher-${{ github.ref_name }}-win-x64.zip -Force
+
+      - name: Upload GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release/nbrs.Launcher-${{ github.ref_name }}-win-x64.zip
+            publish/nbrs.Launcher.exe

@@ -1,0 +1,9 @@
+# .NET / WPF build & publish outputs
+bin/
+obj/
+publish/
+release/
+*.user
+*.suo
+.vs/
+startup_error.txt

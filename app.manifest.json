@@ -1,0 +1,7 @@
+{
+  "id": "nbrs-launcher",
+  "name": "nbrs Launcher",
+  "version": "1.0.0",
+  "executable": "nbrs.Launcher.exe",
+  "logs_dir": "logs"
+}
