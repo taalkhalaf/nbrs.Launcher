@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Text.Json;
+using Microsoft.Win32;
 
 namespace nbrs.Launcher.Services;
 
@@ -107,30 +108,106 @@ public static class AppCatalogService
         return !string.Equals(NormalizeVersion(latest), NormalizeVersion(installed), StringComparison.OrdinalIgnoreCase);
     }
 
-    public static string? FindInstalledExecutable(string installRoot, string folderName, string[] candidateExeNames, string? savedPath)
+    public static (string? exePath, string registryVersion) FindInstalledExecutable(
+        string installRoot,
+        string appName,
+        string[] candidateFolders,
+        string[] candidateExeNames,
+        string? savedPath)
     {
         if (!string.IsNullOrWhiteSpace(savedPath) && File.Exists(savedPath))
-            return savedPath;
+            return (savedPath, "");
 
-        var searchRoots = new List<string>
+        // 1. Check standard and unified folders
+        var searchDirs = new List<string>();
+        foreach (var folder in candidateFolders)
         {
-            Path.Combine(installRoot, folderName),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", folderName),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), folderName),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), folderName),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), folderName)
-        };
+            searchDirs.Add(Path.Combine(installRoot, folder));
+            searchDirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", folder));
+            searchDirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), folder));
+            searchDirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), folder));
+            searchDirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), folder));
+        }
 
-        foreach (var dir in searchRoots)
+        foreach (var dir in searchDirs.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!Directory.Exists(dir)) continue;
             foreach (var exe in candidateExeNames)
             {
                 string full = Path.Combine(dir, exe);
-                if (File.Exists(full)) return full;
+                if (File.Exists(full)) return (full, "");
             }
         }
-        return null;
+
+        // 2. Check Windows Registry Uninstall entries (handles custom paths & Inno/NSIS installs)
+        var regRoots = new (RegistryHive hive, RegistryView view)[]
+        {
+            (RegistryHive.CurrentUser, RegistryView.Default),
+            (RegistryHive.LocalMachine, RegistryView.Registry64),
+            (RegistryHive.LocalMachine, RegistryView.Registry32)
+        };
+
+        foreach (var (hive, view) in regRoots)
+        {
+            try
+            {
+                using var baseKey = RegistryKey.OpenBaseKey(hive, view);
+                using var uninstall = baseKey.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
+                if (uninstall == null) continue;
+
+                foreach (var subName in uninstall.GetSubKeyNames())
+                {
+                    using var sub = uninstall.OpenSubKey(subName);
+                    if (sub == null) continue;
+
+                    string displayName = sub.GetValue("DisplayName")?.ToString() ?? "";
+                    string installLoc = sub.GetValue("InstallLocation")?.ToString() ?? "";
+                    string uninstallStr = sub.GetValue("UninstallString")?.ToString() ?? "";
+                    string displayVer = sub.GetValue("DisplayVersion")?.ToString() ?? "";
+
+                    bool matches = displayName.Contains(appName, StringComparison.OrdinalIgnoreCase) ||
+                                   candidateFolders.Any(f =>
+                                       displayName.Contains(f, StringComparison.OrdinalIgnoreCase) ||
+                                       installLoc.Contains(f, StringComparison.OrdinalIgnoreCase) ||
+                                       uninstallStr.Contains(f, StringComparison.OrdinalIgnoreCase));
+                    if (!matches) continue;
+
+                    var dirsToTry = new List<string>();
+                    if (!string.IsNullOrWhiteSpace(installLoc))
+                        dirsToTry.Add(installLoc.Trim('"').TrimEnd('\\'));
+
+                    if (!string.IsNullOrWhiteSpace(uninstallStr))
+                    {
+                        string cleaned = uninstallStr.Trim();
+                        if (cleaned.StartsWith('"'))
+                        {
+                            int endQuote = cleaned.IndexOf('"', 1);
+                            if (endQuote > 1) cleaned = cleaned[1..endQuote];
+                        }
+                        else
+                        {
+                            int space = cleaned.IndexOf(' ');
+                            if (space > 0) cleaned = cleaned[..space];
+                        }
+                        string? dirFromUninstall = Path.GetDirectoryName(cleaned);
+                        if (!string.IsNullOrEmpty(dirFromUninstall)) dirsToTry.Add(dirFromUninstall);
+                    }
+
+                    foreach (var dir in dirsToTry)
+                    {
+                        if (!Directory.Exists(dir)) continue;
+                        foreach (var exe in candidateExeNames)
+                        {
+                            string full = Path.Combine(dir, exe);
+                            if (File.Exists(full)) return (full, NormalizeVersion(displayVer));
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        return (null, "");
     }
 
     public static string ReadExeVersion(string exePath)

@@ -33,6 +33,7 @@ public class OrbitNode
     public string GitHubOwner { get; set; } = "taalkhalaf";
     public string GitHubRepo { get; set; } = "";
     public string FolderName { get; set; } = "";
+    public string[] CandidateFolders { get; set; } = Array.Empty<string>();
     public string[] CandidateExes { get; set; } = Array.Empty<string>();
     public string InstalledExePath { get; set; } = "";
     public string Version { get; set; } = "";
@@ -84,6 +85,7 @@ public partial class MainWindow : Window
                 ArabicName = "مشغل الفيديو",
                 GitHubRepo = "nbrsplayer-releases",
                 FolderName = "nbrsplayer",
+                CandidateFolders = new[] { "nbrsplayer", "MyPlayer", "nbrs.Player" },
                 CandidateExes = new[] { "nbrsplayer.exe", "MyPlayer.exe", "nbrs.Player.exe" },
                 LatestVersion = "1.2.0",
                 DownloadUrl = "https://github.com/taalkhalaf/nbrsplayer-releases/releases/download/v1.2.0/nbrsplayer-Setup-1.2.0.exe",
@@ -100,6 +102,7 @@ public partial class MainWindow : Window
                 ArabicName = "مدير التحميلات والملفات",
                 GitHubRepo = "nbrsflow",
                 FolderName = "nbrsflow",
+                CandidateFolders = new[] { "nbrsflow", "nbrs.Flow" },
                 CandidateExes = new[] { "nbrsflow.exe", "nbrs.Flow.exe" },
                 LatestVersion = "0.2.12",
                 DownloadUrl = "https://github.com/taalkhalaf/nbrsflow/releases/download/v0.2.12/nbrsflow-setup-0.2.12.exe",
@@ -116,6 +119,7 @@ public partial class MainWindow : Window
                 ArabicName = "مشاركة ونقل الملفات",
                 GitHubRepo = "nbrs.Drop",
                 FolderName = "nbrs.Drop",
+                CandidateFolders = new[] { "nbrs.Drop", "nbrsDrop" },
                 CandidateExes = new[] { "nbrs.Drop.App.exe", "nbrs.Drop.exe" },
                 LatestVersion = "1.0.0",
                 DownloadUrl = "https://github.com/taalkhalaf/nbrs.Drop/releases/download/v1.0.0/nbrs.Drop-v1.0.0-win-x64-portable.zip",
@@ -132,6 +136,7 @@ public partial class MainWindow : Window
                 ArabicName = "الكيبورد الذكي",
                 GitHubRepo = "nbrstype",
                 FolderName = "nbrstype",
+                CandidateFolders = new[] { "nbrstype", "nbrs.Type" },
                 CandidateExes = new[] { "nbrstype.exe", "nbrs.Type.exe" },
                 Summary = "تطبيق الكتابة والكيبورد الافتراضي من منظومة nbrs (جارٍ تجهيز الإصدار الرسمي على GitHub).",
                 Features = new() { "• دعم اللغتين العربية والإنجليزية", "• تكامل مع برامج nbrs", "• يتعرف عليه اللانشر تلقائياً عند وجوده" },
@@ -213,13 +218,16 @@ public partial class MainWindow : Window
         {
             if (node.IsSystemNode) continue;
             _settings.CustomExePaths.TryGetValue(node.Id, out var savedPath);
-            var exePath = AppCatalogService.FindInstalledExecutable(_settings.InstallRootPath, node.FolderName, node.CandidateExes, savedPath);
+            var folders = node.CandidateFolders.Length > 0 ? node.CandidateFolders : new[] { node.FolderName };
+            var (exePath, regVersion) = AppCatalogService.FindInstalledExecutable(
+                _settings.InstallRootPath, node.Name, folders, node.CandidateExes, savedPath);
 
             if (!string.IsNullOrEmpty(exePath))
             {
                 node.IsInstalled = true;
                 node.InstalledExePath = exePath;
                 string detectedVer = AppCatalogService.ReadExeVersion(exePath);
+                if (string.IsNullOrEmpty(detectedVer)) detectedVer = regVersion;
                 node.Version = string.IsNullOrEmpty(detectedVer) ? node.LatestVersion : detectedVer;
                 node.HasUpdate = !string.IsNullOrEmpty(node.LatestVersion) &&
                                  AppCatalogService.IsNewerVersion(node.LatestVersion, node.Version);
